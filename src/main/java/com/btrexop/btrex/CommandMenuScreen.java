@@ -109,4 +109,49 @@ public class CommandMenuScreen extends Screen {
 
         ConfigManager.ShortcutEntry hovered = null;
 
-        for (int i
+        for (int i = 0; i < active.size(); i++) {
+            ConfigManager.ShortcutEntry entry = active.get(i);
+            int col = i % COLS;
+            int row = i / COLS;
+            int x = startX + col * (SLOT_SIZE + GAP);
+            int y = (int) (startY + row * (SLOT_SIZE + GAP) - scrollOffset);
+
+            if (y + SLOT_SIZE < startY || y > this.height - 45) continue;
+
+            boolean isHovered = mouseX >= x && mouseX <= x + SLOT_SIZE && mouseY >= y && mouseY <= y + SLOT_SIZE;
+            int bgColor = isHovered ? 0xCC103A5C : 0xAA0A101D;
+            int borderColor = isHovered ? 0xFF00D2FF : 0xFF1E3A5F;
+
+            context.fill(x, y, x + SLOT_SIZE, y + SLOT_SIZE, bgColor);
+            context.fill(x, y, x + SLOT_SIZE, y + 1, borderColor);
+            context.fill(x, y + SLOT_SIZE - 1, x + SLOT_SIZE, y + SLOT_SIZE, borderColor);
+            context.fill(x, y, x + 1, y + SLOT_SIZE, borderColor);
+            context.fill(x + SLOT_SIZE - 1, y, x + SLOT_SIZE, y + SLOT_SIZE, borderColor);
+            context.drawItem(getIconStack(entry.iconItem), x + 9, y + 9);
+
+            if (entry.hotkey != null && !entry.hotkey.trim().isEmpty()) {
+                context.drawTextWithShadow(this.textRenderer, entry.hotkey.trim().toUpperCase(), x + 3, y + 3, 0xFFFF55);
+            }
+
+            if (isHovered) {
+                hovered = entry;
+            }
+        }
+
+        if (hovered != null) {
+            List<Text> tooltip = new ArrayList<>();
+            tooltip.add(Text.literal("§b" + (hovered.label == null || hovered.label.isEmpty() ? "Command" : hovered.label)));
+            tooltip.add(Text.literal("§7" + hovered.command));
+            if (hovered.hotkey != null && !hovered.hotkey.trim().isEmpty()) {
+                String k = hovered.hotkey.trim().toUpperCase();
+                tooltip.add(Text.literal("§a[" + k + "] Run  §e[Shift+" + k + "] Edit"));
+            }
+            context.drawTooltip(this.textRenderer, tooltip, mouseX, mouseY);
+        }
+    }
+
+    @Override
+    public boolean shouldPause() {
+        return false;
+    }
+}
