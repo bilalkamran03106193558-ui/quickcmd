@@ -57,7 +57,6 @@ public class BTrexClient implements ClientModInitializer {
                     client.setScreen(new CommandMenuScreen(true));
                 } else if (!keyDown && holdLatched) {
                     holdLatched = false;
-                    // Grace period prevents instant close/blink on first frame
                     if (System.currentTimeMillis() - holdOpenedAt > 150L
                             && client.currentScreen instanceof CommandMenuScreen wheel) {
                         wheel.onHoldKeyReleased(shiftDown);
@@ -75,7 +74,6 @@ public class BTrexClient implements ClientModInitializer {
                 toggleKeyWasDown = keyDown;
             }
 
-            // Global direct hotkeys when no screen is open
             if (client.currentScreen == null) {
                 for (ConfigManager.ShortcutEntry entry : ConfigManager.shortcuts) {
                     if (entry.isEmpty() || entry.hotkey == null || entry.hotkey.trim().isEmpty()) continue;
