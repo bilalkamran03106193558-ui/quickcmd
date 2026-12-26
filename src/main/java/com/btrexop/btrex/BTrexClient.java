@@ -17,7 +17,10 @@ public class BTrexClient implements ClientModInitializer {
     public static KeyBinding openWheelKey;
     public static String lastCommand = "";
     private static final Set<Integer> PRESSED_KEYS = new HashSet<>();
-    private static boolean wheelKeyWasDown = false;
+
+    private static boolean holdLatched = false;
+    private static long holdOpenedAt = 0L;
+    private static boolean toggleKeyWasDown = false;
 
     @Override
     public void onInitializeClient() {
@@ -33,31 +36,43 @@ public class BTrexClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.getWindow() == null) {
                 PRESSED_KEYS.clear();
-                wheelKeyWasDown = false;
+                holdLatched = false;
+                toggleKeyWasDown = false;
                 return;
             }
 
+            long handle = client.getWindow().getHandle();
+            int boundCode = InputUtil.fromTranslationKey(openWheelKey.getBoundKeyTranslationKey()).getCode();
+            if (boundCode <= 0) boundCode = GLFW.GLFW_KEY_LEFT_CONTROL;
+
+            boolean keyDown = GLFW.glfwGetKey(handle, boundCode) == GLFW.GLFW_PRESS;
             Window window = client.getWindow();
             boolean shiftDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_SHIFT)
                     || InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
 
-            // Handle Hold / Toggle wheel opening
             if (ConfigManager.config.holdMode) {
-                boolean isDown = openWheelKey.isPressed();
-                if (isDown && !wheelKeyWasDown && client.currentScreen == null) {
-                    client.setScreen(new CommandMenuScreen());
-                } else if (!isDown && wheelKeyWasDown && client.currentScreen instanceof CommandMenuScreen wheel) {
-                    wheel.onHoldKeyReleased(shiftDown);
+                if (keyDown && !holdLatched && client.currentScreen == null) {
+                    holdLatched = true;
+                    holdOpenedAt = System.currentTimeMillis();
+                    client.setScreen(new CommandMenuScreen(true));
+                } else if (!keyDown && holdLatched) {
+                    holdLatched = false;
+                    // Grace period prevents instant close/blink on first frame
+                    if (System.currentTimeMillis() - holdOpenedAt > 150L
+                            && client.currentScreen instanceof CommandMenuScreen wheel) {
+                        wheel.onHoldKeyReleased(shiftDown);
+                    }
                 }
-                wheelKeyWasDown = isDown;
             } else {
-                while (openWheelKey.wasPressed()) {
+                holdLatched = false;
+                if (keyDown && !toggleKeyWasDown) {
                     if (client.currentScreen == null) {
-                        client.setScreen(new CommandMenuScreen());
+                        client.setScreen(new CommandMenuScreen(false));
                     } else if (client.currentScreen instanceof CommandMenuScreen) {
                         client.setScreen(null);
                     }
                 }
+                toggleKeyWasDown = keyDown;
             }
 
             // Global direct hotkeys when no screen is open
