@@ -218,7 +218,7 @@ public class CommandMenuScreen extends Screen {
 
     private void playClickSound() {
         if (ConfigManager.config.soundEnabled && this.client != null) {
-            this.client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK, 1.4f, 0.35f));
+            this.client.getSoundManager().play(PositionedSoundInstance.master(SoundEvents.UI_BUTTON_CLICK.value(), 1.4f, 0.35f));
         }
     }
 
