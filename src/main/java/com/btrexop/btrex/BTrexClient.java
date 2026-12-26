@@ -22,7 +22,7 @@ public class BTrexClient implements ClientModInitializer {
         ConfigManager.load();
 
         openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "Open BTrex Menu",
+                "Open BT Command Macro",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_M,
                 KeyBinding.Category.MISC
