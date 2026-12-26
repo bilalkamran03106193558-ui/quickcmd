@@ -2,18 +2,14 @@
   "schemaVersion": 1,
   "id": "btrex",
   "version": "${version}",
-  "name": "BTrex",
-  "description": "Sleek, scrollable custom command shortcut GUI with direct global hotkeys, Shift+Key edit mode, visual item icons, and templates.",
+  "name": "BT Command Macro",
+  "description": "Custom command macro GUI with hotkeys, templates, and item icons.",
   "authors": ["BTrexOP"],
-  "icon": "assets/btrex/icon.png",
   "environment": "client",
+  "icon": "assets/btrex/icon.png",
   "entrypoints": {
-    "client": [
-      "com.btrexop.btrex.BTrexClient"
-    ],
-    "modmenu": [
-      "com.btrexop.btrex.BTrexModMenuIntegration"
-    ]
+    "client": ["com.btrexop.btrex.BTrexClient"],
+    "modmenu": ["com.btrexop.btrex.BTrexModMenuIntegration"]
   },
   "depends": {
     "fabricloader": ">=0.18.0",
