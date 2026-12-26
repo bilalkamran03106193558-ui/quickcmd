@@ -6,7 +6,6 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.sound.PositionedSoundInstance;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -25,37 +24,38 @@ import java.util.List;
 import java.util.Map;
 
 public class CommandMenuScreen extends Screen {
-    private static final int PER_PAGE = 8;
-    private static final int DEADZONE_RADIUS = 32;
+    private static final int PER_PAGE = 10;
+    private static final int DEADZONE_RADIUS = 36;
 
+    private final boolean openedByHold;
     private int page = 0;
     private int hoveredIndex = -1;
     private int lastHoveredIndex = -1;
     private long openTime = System.currentTimeMillis();
     private boolean savedHudHidden = false;
 
-    // For sub-command wheel
     private ConfigManager.ShortcutEntry activeParent = null;
-
-    // Animated glowing hover trail: sliceIndex -> glow alpha (0..1)
     private final Map<Integer, Float> hoverTrail = new HashMap<>();
 
     public CommandMenuScreen() {
+        this(false);
+    }
+
+    public CommandMenuScreen(boolean openedByHold) {
         super(Text.literal("BT Command Macro"));
+        this.openedByHold = openedByHold;
     }
 
     @Override
     protected void init() {
         openTime = System.currentTimeMillis();
 
-        // Quick Toggle Hide HUD while open
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && ConfigManager.config.hideHudWhileOpen) {
             savedHudHidden = mc.options.hudHidden;
             mc.options.hudHidden = true;
         }
 
-        // Small sleek bottom bar buttons
         int by = this.height - 26;
         int cx = this.width / 2;
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Settings").formatted(Formatting.AQUA), b -> {
@@ -95,16 +95,11 @@ public class CommandMenuScreen extends Screen {
 
     @Override
     public void tick() {
-        // InvMove support: keep player walking/jumping while wheel is open
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && mc.player != null && mc.getWindow() != null) {
             KeyBinding[] moveKeys = {
-                    mc.options.forwardKey,
-                    mc.options.backKey,
-                    mc.options.leftKey,
-                    mc.options.rightKey,
-                    mc.options.jumpKey,
-                    mc.options.sprintKey
+                    mc.options.forwardKey, mc.options.backKey, mc.options.leftKey,
+                    mc.options.rightKey, mc.options.jumpKey, mc.options.sprintKey
             };
             for (KeyBinding kb : moveKeys) {
                 int code = InputUtil.fromTranslationKey(kb.getBoundKeyTranslationKey()).getCode();
@@ -116,9 +111,7 @@ public class CommandMenuScreen extends Screen {
     }
 
     private List<ConfigManager.ShortcutEntry> getCurrentList() {
-        if (activeParent != null && activeParent.hasSubCommands()) {
-            return activeParent.subCommands;
-        }
+        if (activeParent != null && activeParent.hasSubCommands()) return activeParent.subCommands;
         List<ConfigManager.ShortcutEntry> list = new ArrayList<>();
         for (ConfigManager.ShortcutEntry e : ConfigManager.shortcuts) {
             if (!e.isEmpty()) list.add(e);
@@ -185,7 +178,6 @@ public class CommandMenuScreen extends Screen {
         double dy = click.y() - cy;
         double dist = Math.sqrt(dx * dx + dy * dy);
 
-        // Clicking center returns from sub-wheel or repeats last command
         if (dist <= DEADZONE_RADIUS) {
             if (activeParent != null) {
                 activeParent = null;
@@ -200,7 +192,7 @@ public class CommandMenuScreen extends Screen {
 
         List<ConfigManager.ShortcutEntry> items = getPageItems();
         if (hoveredIndex >= 0 && hoveredIndex < items.size()) {
-            if (click.button() == 1) { // Right-click opens settings for this slot
+            if (click.button() == 1) {
                 int realIdx = ConfigManager.shortcuts.indexOf(items.get(hoveredIndex));
                 if (this.client != null) {
                     this.client.setScreen(new CommandSettingsScreen(this, Math.max(0, realIdx)));
@@ -217,8 +209,8 @@ public class CommandMenuScreen extends Screen {
     }
 
     private void playClickSound() {
-        if (ConfigManager.config.soundEnabled && this.client != null) {
-            if (this.client.player != null) this.client.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.35f, 1.4f);
+        if (ConfigManager.config.soundEnabled && this.client != null && this.client.player != null) {
+            this.client.player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.35f, 1.4f);
         }
     }
 
@@ -232,18 +224,36 @@ public class CommandMenuScreen extends Screen {
 
     private int getAccentColor(double timeSec) {
         if (ConfigManager.config.rgbBreathingBorder) {
-            float hue = (float) ((timeSec * 0.25) % 1.0);
+            float hue = (float) ((timeSec * 0.22) % 1.0);
             int rgb = Color.HSBtoRGB(hue, 0.85f, 1.0f) & 0x00FFFFFF;
             return 0xFF000000 | rgb;
         }
-        return 0xFF00E5FF;
+        return 0xFF00D8FF;
     }
 
-    private void drawBoxBorder(DrawContext ctx, int x, int y, int w, int h, int color) {
-        ctx.fill(x, y, x + w, y + 1, color);
-        ctx.fill(x, y + h - 1, x + w, y + h, color);
-        ctx.fill(x, y, x + 1, y + h, color);
-        ctx.fill(x + w - 1, y, x + w, y + h, color);
+    private void drawLine(DrawContext ctx, int x0, int y0, int x1, int y1, int color) {
+        int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+        int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+        int err = dx + dy;
+        while (true) {
+            ctx.fill(x0, y0, x0 + 2, y0 + 2, color);
+            if (x0 == x1 && y0 == y1) break;
+            int e2 = 2 * err;
+            if (e2 >= dy) { err += dy; x0 += sx; }
+            if (e2 <= dx) { err += dx; y0 += sy; }
+        }
+    }
+
+    private void drawRing(DrawContext ctx, int cx, int cy, int r, int segments, int color) {
+        for (int i = 0; i < segments; i++) {
+            double a0 = (i / (double) segments) * Math.PI * 2;
+            double a1 = ((i + 1) / (double) segments) * Math.PI * 2;
+            int x0 = cx + (int) (Math.cos(a0) * r);
+            int y0 = cy + (int) (Math.sin(a0) * r);
+            int x1 = cx + (int) (Math.cos(a1) * r);
+            int y1 = cy + (int) (Math.sin(a1) * r);
+            drawLine(ctx, x0, y0, x1, y1, color);
+        }
     }
 
     @Override
@@ -252,37 +262,39 @@ public class CommandMenuScreen extends Screen {
         context.fill(0, 0, this.width, this.height, (dimAlpha << 24) | 0x050810);
 
         double timeSec = System.currentTimeMillis() / 1000.0;
-        float openAnim = Math.min(1.0f, (System.currentTimeMillis() - openTime) / 110.0f);
-        int radius = (int) (ConfigManager.config.wheelRadius * (0.75f + 0.25f * openAnim));
+        float openAnim = Math.min(1.0f, (System.currentTimeMillis() - openTime) / 90.0f);
+        int outerR = (int) ((ConfigManager.config.wheelRadius + 24) * (0.85f + 0.15f * openAnim));
+        int innerR = DEADZONE_RADIUS;
         int accent = getAccentColor(timeSec);
 
         int cx = this.width / 2;
         int cy = this.height / 2;
 
-        // Breathing outer ring dots
-        int ringDots = 36;
-        for (int i = 0; i < ringDots; i++) {
-            double a = (i / (double) ringDots) * Math.PI * 2;
-            int rx = cx + (int) (Math.cos(a) * (radius + 26));
-            int ry = cy + (int) (Math.sin(a) * (radius + 26));
-            int dotCol = ConfigManager.config.rgbBreathingBorder
-                    ? (0xAA000000 | (Color.HSBtoRGB((float) (((timeSec * 0.3) + i / (double) ringDots) % 1.0), 0.9f, 1.0f) & 0x00FFFFFF))
-                    : 0xAA00E5FF;
-            context.fill(rx - 1, ry - 1, rx + 1, ry + 1, dotCol);
+        // Dark circular disc fill (stepped rings)
+        for (int r = outerR; r > innerR; r -= 4) {
+            drawRing(context, cx, cy, r, 72, 0xCC0A1320);
         }
 
-        // Calculate hovered slice from mouse angle
+        // Outer tactical HUD halo + crosshair ticks
+        drawRing(context, cx, cy, outerR + 14, 96, 0x8800B8E6);
+        drawRing(context, cx, cy, outerR + 2, 96, accent);
+        drawRing(context, cx, cy, innerR, 64, accent);
+        context.fill(cx - outerR - 28, cy - 1, cx - outerR - 6, cy + 1, accent);
+        context.fill(cx + outerR + 6, cy - 1, cx + outerR + 28, cy + 1, accent);
+
         List<ConfigManager.ShortcutEntry> items = getPageItems();
+        int count = Math.max(1, items.size());
+        double step = (Math.PI * 2.0) / count;
+
+        // Hover angle calculation
         double dx = mouseX - cx;
         double dy = mouseY - cy;
         double dist = Math.sqrt(dx * dx + dy * dy);
-
         hoveredIndex = -1;
-        if (dist > DEADZONE_RADIUS && !items.isEmpty()) {
+        if (dist > innerR && !items.isEmpty()) {
             double angle = Math.atan2(dy, dx) + Math.PI / 2.0;
             if (angle < 0) angle += Math.PI * 2.0;
-            double step = (Math.PI * 2.0) / items.size();
-            hoveredIndex = (int) (angle / step) % items.size();
+            hoveredIndex = (int) (angle / step) % count;
         }
 
         if (hoveredIndex != lastHoveredIndex && hoveredIndex != -1) {
@@ -290,64 +302,65 @@ public class CommandMenuScreen extends Screen {
         }
         lastHoveredIndex = hoveredIndex;
 
-        // Update animated glowing hover trail
+        // Hover trail update
         if (ConfigManager.config.hoverTrail) {
             for (int i = 0; i < items.size(); i++) {
                 float cur = hoverTrail.getOrDefault(i, 0f);
-                if (i == hoveredIndex) {
-                    hoverTrail.put(i, 1.0f);
-                } else {
-                    hoverTrail.put(i, Math.max(0f, cur - delta * 0.08f));
-                }
+                hoverTrail.put(i, i == hoveredIndex ? 1.0f : Math.max(0f, cur - delta * 0.08f));
             }
         }
 
-        // Render wheel nodes
+        // Radial divider spokes
+        for (int i = 0; i < count; i++) {
+            double boundary = i * step - Math.PI / 2.0 - step / 2.0;
+            int x0 = cx + (int) (Math.cos(boundary) * innerR);
+            int y0 = cy + (int) (Math.sin(boundary) * innerR);
+            int x1 = cx + (int) (Math.cos(boundary) * outerR);
+            int y1 = cy + (int) (Math.sin(boundary) * outerR);
+            drawLine(context, x0, y0, x1, y1, 0x992A4C70);
+        }
+
+        // Active slice glow highlight
+        if (hoveredIndex >= 0 && hoveredIndex < items.size()) {
+            double aStart = hoveredIndex * step - Math.PI / 2.0 - step / 2.0;
+            double aEnd = aStart + step;
+            for (double a = aStart; a <= aEnd; a += 0.05) {
+                int hx = cx + (int) (Math.cos(a) * ((innerR + outerR) / 2.0));
+                int hy = cy + (int) (Math.sin(a) * ((innerR + outerR) / 2.0));
+                context.fill(hx - 6, hy - 6, hx + 6, hy + 6, 0x3300E5FF);
+            }
+        }
+
+        // Icons & outer hotkey badges
+        int iconR = (innerR + outerR) / 2;
+        int badgeR = outerR + 12;
         for (int i = 0; i < items.size(); i++) {
             ConfigManager.ShortcutEntry entry = items.get(i);
-            double angle = (i / (double) items.size()) * Math.PI * 2.0 - Math.PI / 2.0;
-            int sx = cx + (int) (Math.cos(angle) * radius);
-            int sy = cy + (int) (Math.sin(angle) * radius);
+            double angle = i * step - Math.PI / 2.0;
+            int ix = cx + (int) (Math.cos(angle) * iconR);
+            int iy = cy + (int) (Math.sin(angle) * iconR);
 
-            float trail = ConfigManager.config.hoverTrail ? hoverTrail.getOrDefault(i, 0f) : (i == hoveredIndex ? 1f : 0f);
-            int boxSize = (i == hoveredIndex) ? 34 : 30;
-            int bx = sx - boxSize / 2;
-            int by = sy - boxSize / 2;
+            context.drawItem(getIconStack(entry.iconItem), ix - 8, iy - 8);
 
-            // Background with glowing trail fade
-            int trailAlpha = (int) (0x99 + trail * 0x55);
-            int bg = (i == hoveredIndex) ? 0xEE103A5C : ((trailAlpha << 24) | 0x0A1220);
-            context.fill(bx, by, bx + boxSize, by + boxSize, bg);
-
-            // Border glows bright with trail / RGB
-            int borderCol = (i == hoveredIndex || trail > 0.2f) ? accent : 0xFF284266;
-            drawBoxBorder(context, bx, by, boxSize, boxSize, borderCol);
-
-            // Item icon
-            context.drawItem(getIconStack(entry.iconItem), sx - 8, sy - 8);
-
-            // Small hotkey badge
             if (entry.hotkey != null && !entry.hotkey.trim().isEmpty()) {
                 String k = entry.hotkey.trim().toUpperCase();
-                context.drawTextWithShadow(this.textRenderer, k, bx + 2, by + 2, 0xFFFFD54F);
-            }
-
-            // Sub-command indicator dot
-            if (entry.hasSubCommands()) {
-                context.drawTextWithShadow(this.textRenderer, "+", bx + boxSize - 7, by + 2, 0xFF00E5FF);
+                int bx = cx + (int) (Math.cos(angle) * badgeR);
+                int by = cy + (int) (Math.sin(angle) * badgeR);
+                int bw = Math.max(12, this.textRenderer.getWidth(k) + 6);
+                context.fill(bx - bw / 2, by - 6, bx + bw / 2, by + 6, 0xE60B1320);
+                context.drawCenteredTextWithShadow(this.textRenderer, k, bx, by - 4, 0xFFD54F);
             }
         }
 
-        // Center circle (BTREX / Custom label / Back indicator)
-        int centerBox = 56;
-        context.fill(cx - centerBox / 2, cy - centerBox / 2, cx + centerBox / 2, cy + centerBox / 2, 0xEE080D16);
-        drawBoxBorder(context, cx - centerBox / 2, cy - centerBox / 2, centerBox, centerBox, accent);
-
+        // Center emblem
+        for (int r = innerR - 2; r > 0; r -= 3) {
+            drawRing(context, cx, cy, r, 48, 0xDD070E18);
+        }
         String centerText = activeParent != null ? "BACK" : ConfigManager.config.centerLabel;
         context.drawCenteredTextWithShadow(this.textRenderer,
                 Text.literal(centerText).formatted(Formatting.AQUA, Formatting.BOLD), cx, cy - 4, accent);
 
-        // Tooltip for hovered command
+        // Hover tooltip
         if (hoveredIndex >= 0 && hoveredIndex < items.size()) {
             ConfigManager.ShortcutEntry h = items.get(hoveredIndex);
             List<Text> tip = new ArrayList<>();
