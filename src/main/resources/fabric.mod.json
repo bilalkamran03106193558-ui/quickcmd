@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "btrex",
+  "version": "${version}",
+  "name": "BTrex",
+  "description": "Sleek, scrollable custom command shortcut GUI with direct global hotkeys, Shift+Key edit mode, visual item icons, and templates.",
+  "authors": ["BTrexOP"],
+  "icon": "assets/btrex/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.btrexop.btrex.BTrexClient"
+    ],
+    "modmenu": [
+      "com.btrexop.btrex.BTrexModMenuIntegration"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
