@@ -1,6 +1,7 @@
 package com.btrexop.btrex;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gl.RenderPipelines;
 import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
@@ -25,7 +26,11 @@ import java.util.Map;
 
 public class CommandMenuScreen extends Screen {
     private static final int PER_PAGE = 10;
-    private static final int DEADZONE_RADIUS = 36;
+    private static final int DEADZONE_RADIUS = 38;
+
+    private static final Identifier WHEEL_BASE = Identifier.of("btrex", "textures/gui/wheel_base.png");
+    private static final Identifier WHEEL_CENTER = Identifier.of("btrex", "textures/gui/wheel_center.png");
+    private static final Identifier WHEEL_GLOW = Identifier.of("btrex", "textures/gui/wheel_glow.png");
 
     private final boolean openedByHold;
     private int page = 0;
@@ -36,6 +41,7 @@ public class CommandMenuScreen extends Screen {
 
     private ConfigManager.ShortcutEntry activeParent = null;
     private final Map<Integer, Float> hoverTrail = new HashMap<>();
+    private final Map<String, ItemStack> iconCache = new HashMap<>();
 
     public CommandMenuScreen() {
         this(false);
@@ -216,10 +222,12 @@ public class CommandMenuScreen extends Screen {
 
     private ItemStack getIconStack(String itemId) {
         if (itemId == null || itemId.isEmpty()) return new ItemStack(Items.PAPER);
-        Identifier id = Identifier.tryParse(itemId.trim());
-        if (id == null) return new ItemStack(Items.PAPER);
-        Item item = Registries.ITEM.get(id);
-        return item == Items.AIR ? new ItemStack(Items.PAPER) : new ItemStack(item);
+        return iconCache.computeIfAbsent(itemId.trim(), key -> {
+            Identifier id = Identifier.tryParse(key);
+            if (id == null) return new ItemStack(Items.PAPER);
+            Item item = Registries.ITEM.get(id);
+            return item == Items.AIR ? new ItemStack(Items.PAPER) : new ItemStack(item);
+        });
     }
 
     private int getAccentColor(double timeSec) {
@@ -228,32 +236,11 @@ public class CommandMenuScreen extends Screen {
             int rgb = Color.HSBtoRGB(hue, 0.85f, 1.0f) & 0x00FFFFFF;
             return 0xFF000000 | rgb;
         }
-        return 0xFF00D8FF;
+        return 0xFF00E5FF;
     }
 
-    private void drawLine(DrawContext ctx, int x0, int y0, int x1, int y1, int color) {
-        int dx = Math.abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-        int dy = -Math.abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-        int err = dx + dy;
-        while (true) {
-            ctx.fill(x0, y0, x0 + 2, y0 + 2, color);
-            if (x0 == x1 && y0 == y1) break;
-            int e2 = 2 * err;
-            if (e2 >= dy) { err += dy; x0 += sx; }
-            if (e2 <= dx) { err += dx; y0 += sy; }
-        }
-    }
-
-    private void drawRing(DrawContext ctx, int cx, int cy, int r, int segments, int color) {
-        for (int i = 0; i < segments; i++) {
-            double a0 = (i / (double) segments) * Math.PI * 2;
-            double a1 = ((i + 1) / (double) segments) * Math.PI * 2;
-            int x0 = cx + (int) (Math.cos(a0) * r);
-            int y0 = cy + (int) (Math.sin(a0) * r);
-            int x1 = cx + (int) (Math.cos(a1) * r);
-            int y1 = cy + (int) (Math.sin(a1) * r);
-            drawLine(ctx, x0, y0, x1, y1, color);
-        }
+    private boolean hasResource(Identifier id) {
+        return this.client != null && this.client.getResourceManager().getResource(id).isPresent();
     }
 
     @Override
@@ -262,23 +249,20 @@ public class CommandMenuScreen extends Screen {
         context.fill(0, 0, this.width, this.height, (dimAlpha << 24) | 0x050810);
 
         double timeSec = System.currentTimeMillis() / 1000.0;
-        float openAnim = Math.min(1.0f, (System.currentTimeMillis() - openTime) / 90.0f);
-        int outerR = (int) ((ConfigManager.config.wheelRadius + 24) * (0.85f + 0.15f * openAnim));
-        int innerR = DEADZONE_RADIUS;
-        int accent = getAccentColor(timeSec);
-
+        float openAnim = Math.min(1.0f, (System.currentTimeMillis() - openTime) / 80.0f);
+        int wheelSize = (int) ((ConfigManager.config.wheelRadius * 2 + 88) * (0.9f + 0.1f * openAnim));
         int cx = this.width / 2;
         int cy = this.height / 2;
+        int accent = getAccentColor(timeSec);
 
-        for (int r = outerR; r > innerR; r -= 4) {
-            drawRing(context, cx, cy, r, 72, 0xCC0A1320);
+        int wx = cx - wheelSize / 2;
+        int wy = cy - wheelSize / 2;
+
+        if (hasResource(WHEEL_BASE)) {
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, WHEEL_BASE, wx, wy, 0f, 0f, wheelSize, wheelSize, wheelSize, wheelSize);
+        } else {
+            context.fill(wx + 16, wy + 16, wx + wheelSize - 16, wy + wheelSize - 16, 0xCC0A1320);
         }
-
-        drawRing(context, cx, cy, outerR + 14, 96, 0x8800B8E6);
-        drawRing(context, cx, cy, outerR + 2, 96, accent);
-        drawRing(context, cx, cy, innerR, 64, accent);
-        context.fill(cx - outerR - 28, cy - 1, cx - outerR - 6, cy + 1, accent);
-        context.fill(cx + outerR + 6, cy - 1, cx + outerR + 28, cy + 1, accent);
 
         List<ConfigManager.ShortcutEntry> items = getPageItems();
         int count = Math.max(1, items.size());
@@ -288,7 +272,7 @@ public class CommandMenuScreen extends Screen {
         double dy = mouseY - cy;
         double dist = Math.sqrt(dx * dx + dy * dy);
         hoveredIndex = -1;
-        if (dist > innerR && !items.isEmpty()) {
+        if (dist > DEADZONE_RADIUS && !items.isEmpty()) {
             double angle = Math.atan2(dy, dx) + Math.PI / 2.0;
             if (angle < 0) angle += Math.PI * 2.0;
             hoveredIndex = (int) (angle / step) % count;
@@ -306,33 +290,21 @@ public class CommandMenuScreen extends Screen {
             }
         }
 
-        for (int i = 0; i < count; i++) {
-            double boundary = i * step - Math.PI / 2.0 - step / 2.0;
-            int x0 = cx + (int) (Math.cos(boundary) * innerR);
-            int y0 = cy + (int) (Math.sin(boundary) * innerR);
-            int x1 = cx + (int) (Math.cos(boundary) * outerR);
-            int y1 = cy + (int) (Math.sin(boundary) * outerR);
-            drawLine(context, x0, y0, x1, y1, 0x992A4C70);
+        if (hoveredIndex >= 0 && hasResource(WHEEL_GLOW)) {
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, WHEEL_GLOW, wx, wy, 0f, 0f, wheelSize, wheelSize, wheelSize, wheelSize);
         }
 
-        if (hoveredIndex >= 0 && hoveredIndex < items.size()) {
-            double aStart = hoveredIndex * step - Math.PI / 2.0 - step / 2.0;
-            double aEnd = aStart + step;
-            for (double a = aStart; a <= aEnd; a += 0.05) {
-                int hx = cx + (int) (Math.cos(a) * ((innerR + outerR) / 2.0));
-                int hy = cy + (int) (Math.sin(a) * ((innerR + outerR) / 2.0));
-                context.fill(hx - 6, hy - 6, hx + 6, hy + 6, 0x3300E5FF);
-            }
-        }
-
-        int iconR = (innerR + outerR) / 2;
-        int badgeR = outerR + 12;
+        int iconR = (int) (wheelSize * 0.34f);
+        int badgeR = (int) (wheelSize * 0.46f);
         for (int i = 0; i < items.size(); i++) {
             ConfigManager.ShortcutEntry entry = items.get(i);
             double angle = i * step - Math.PI / 2.0;
             int ix = cx + (int) (Math.cos(angle) * iconR);
             int iy = cy + (int) (Math.sin(angle) * iconR);
 
+            if (i == hoveredIndex) {
+                context.fill(ix - 12, iy - 12, ix + 12, iy + 12, 0x4400E5FF);
+            }
             context.drawItem(getIconStack(entry.iconItem), ix - 8, iy - 8);
 
             if (entry.hotkey != null && !entry.hotkey.trim().isEmpty()) {
@@ -345,12 +317,18 @@ public class CommandMenuScreen extends Screen {
             }
         }
 
-        for (int r = innerR - 2; r > 0; r -= 3) {
-            drawRing(context, cx, cy, r, 48, 0xDD070E18);
+        int centerSize = (int) (wheelSize * 0.28f);
+        if (hasResource(WHEEL_CENTER)) {
+            context.drawTexture(RenderPipelines.GUI_TEXTURED, WHEEL_CENTER,
+                    cx - centerSize / 2, cy - centerSize / 2, 0f, 0f, centerSize, centerSize, centerSize, centerSize);
+        } else {
+            context.fill(cx - DEADZONE_RADIUS, cy - DEADZONE_RADIUS, cx + DEADZONE_RADIUS, cy + DEADZONE_RADIUS, 0xEE070E18);
         }
-        String centerText = activeParent != null ? "BACK" : ConfigManager.config.centerLabel;
-        context.drawCenteredTextWithShadow(this.textRenderer,
-                Text.literal(centerText).formatted(Formatting.AQUA, Formatting.BOLD), cx, cy - 4, accent);
+
+        if (activeParent != null) {
+            context.drawCenteredTextWithShadow(this.textRenderer,
+                    Text.literal("BACK").formatted(Formatting.AQUA, Formatting.BOLD), cx, cy + 16, accent);
+        }
 
         if (hoveredIndex >= 0 && hoveredIndex < items.size()) {
             ConfigManager.ShortcutEntry h = items.get(hoveredIndex);
