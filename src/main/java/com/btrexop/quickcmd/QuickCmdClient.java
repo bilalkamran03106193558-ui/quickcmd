@@ -18,7 +18,7 @@ public class QuickCmdClient implements ClientModInitializer {
                 "Open Command Shortcuts",
                 InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_K,
-                "QuickCmd"
+                KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
