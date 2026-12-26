@@ -66,10 +66,35 @@ public class ConfigManager {
         }
     }
 
+    private static void populateDefaults() {
+        shortcuts.clear();
+
+        // Center grid
+        shortcuts.add(new ShortcutEntry("Spawn", "/spawn", "minecraft:compass", "", "center"));
+        shortcuts.add(new ShortcutEntry("Home", "/home", "minecraft:red_bed", "", "center"));
+        shortcuts.add(new ShortcutEntry("AH", "/ah", "minecraft:emerald", "", "center"));
+        shortcuts.add(new ShortcutEntry("AH Sell", "/ah sell ", "minecraft:gold_ingot", "", "center"));
+        shortcuts.add(new ShortcutEntry("Balance", "/bal", "minecraft:sunflower", "", "center"));
+        shortcuts.add(new ShortcutEntry("Sell Hand", "/sell hand", "minecraft:diamond", "", "center"));
+
+        // Left sidebar
+        shortcuts.add(new ShortcutEntry("TPA", "/tpa ", "minecraft:ender_pearl", "", "left"));
+        shortcuts.add(new ShortcutEntry("Set Home", "/sethome", "minecraft:lodestone", "", "left"));
+        shortcuts.add(new ShortcutEntry("Warp", "/warp", "minecraft:end_portal_frame", "", "left"));
+        shortcuts.add(new ShortcutEntry("Kit", "/kit", "minecraft:chest", "", "left"));
+
+        // Right sidebar
+        shortcuts.add(new ShortcutEntry("Msg", "/msg ", "minecraft:paper", "", "right"));
+        shortcuts.add(new ShortcutEntry("Reply", "/r ", "minecraft:writable_book", "", "right"));
+        shortcuts.add(new ShortcutEntry("Rules", "/rules", "minecraft:book", "", "right"));
+        shortcuts.add(new ShortcutEntry("RTP", "/rtp", "minecraft:chorus_fruit", "", "right"));
+    }
+
     public static void load() {
         if (!CONFIG_FILE.exists()) {
             config = new ConfigData();
             shortcuts = new ArrayList<>();
+            populateDefaults();
             save();
             return;
         }
@@ -93,6 +118,7 @@ public class ConfigManager {
         } catch (Exception e) {
             config = new ConfigData();
             shortcuts = new ArrayList<>();
+            populateDefaults();
         }
     }
 
