@@ -5,6 +5,7 @@ import net.minecraft.client.gui.Click;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.item.Item;
@@ -29,10 +30,9 @@ public class CommandMenuScreen extends Screen {
     private static final int SLOT_SIZE = 24;
     private static final int GAP = 2;
 
-    // Side scrollable vertical lists
     private static final int SIDE_W = 104;
     private static final int SIDE_ROW_H = 20;
-    private static final int SIDE_VISIBLE = 8;
+    private static final int SIDE_VISIBLE = 7;
 
     private final boolean openedByHold;
     private int page = 0;
@@ -44,7 +44,10 @@ public class CommandMenuScreen extends Screen {
     private int lastHoverKey = -1;
     private boolean savedHudHidden = false;
 
-    private ConfigManager.ShortcutEntry activeParent = null;
+    private boolean loginModalOpen = false;
+    private TextFieldWidget loginPassField;
+    private TextFieldWidget loginKeyField;
+
     private final Map<String, ItemStack> iconCache = new HashMap<>();
 
     public CommandMenuScreen() {
@@ -56,8 +59,51 @@ public class CommandMenuScreen extends Screen {
         this.openedByHold = openedByHold;
     }
 
+    private void addCommandInSection(String section) {
+        ConfigManager.ShortcutEntry entry = new ConfigManager.ShortcutEntry("New", "/spawn", "minecraft:emerald", "", section);
+        ConfigManager.shortcuts.add(entry);
+        ConfigManager.save();
+        int idx = ConfigManager.shortcuts.size() - 1;
+        if (this.client != null) {
+            this.client.setScreen(new CommandSettingsScreen(this, idx));
+        }
+    }
+
+    private void openLoginModal() {
+        loginModalOpen = true;
+        int px = (this.width - 220) / 2;
+        int py = (this.height - 130) / 2;
+
+        if (loginPassField != null) this.remove(loginPassField);
+        if (loginKeyField != null) this.remove(loginKeyField);
+
+        loginPassField = new TextFieldWidget(this.textRenderer, px + 14, py + 36, 192, 18, Text.literal("Password"));
+        loginPassField.setMaxLength(64);
+        loginPassField.setText(ConfigManager.config.loginPassword != null ? ConfigManager.config.loginPassword : "");
+        this.addDrawableChild(loginPassField);
+
+        loginKeyField = new TextFieldWidget(this.textRenderer, px + 14, py + 72, 192, 18, Text.literal("Hotkey"));
+        loginKeyField.setMaxLength(8);
+        loginKeyField.setText(ConfigManager.config.loginHotkey != null ? ConfigManager.config.loginHotkey : ".");
+        this.addDrawableChild(loginKeyField);
+    }
+
+    private void closeLoginModal() {
+        loginModalOpen = false;
+        if (loginPassField != null) {
+            this.remove(loginPassField);
+            loginPassField = null;
+        }
+        if (loginKeyField != null) {
+            this.remove(loginKeyField);
+            loginKeyField = null;
+        }
+    }
+
     @Override
     protected void init() {
+        closeLoginModal();
+
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc != null && ConfigManager.config.hideHudWhileOpen) {
             savedHudHidden = mc.options.hudHidden;
@@ -67,31 +113,33 @@ public class CommandMenuScreen extends Screen {
         int cx = this.width / 2;
         int by = this.height - 28;
 
-        // Bottom row: Login button + Settings button
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Login"), b -> {
-            String pass = "";
-            for (ConfigManager.ShortcutEntry e : ConfigManager.shortcuts) {
-                if (e != null && e.command != null && e.command.trim().toLowerCase().startsWith("/login")) {
-                    pass = e.command.trim();
-                    break;
-                }
-            }
-            if (!pass.isEmpty()) {
+            String pass = ConfigManager.config.loginPassword;
+            if (pass != null && !pass.trim().isEmpty()) {
                 this.close();
-                if (pass.equalsIgnoreCase("/login")) {
-                    BTrexClient.openChatWithCommand("/login ");
-                } else {
-                    BTrexClient.executeCommand(pass);
-                }
+                BTrexClient.executeCommand("/login " + pass.trim());
             } else {
-                this.close();
-                BTrexClient.openChatWithCommand("/login ");
+                openLoginModal();
             }
-        }).dimensions(cx - 94, by, 88, 20).build());
+        }).dimensions(cx - 122, by, 76, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Add"), b -> addCommandInSection("center"))
+                .dimensions(cx - 38, by, 76, 20).build());
 
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Settings"), b -> {
             if (this.client != null) this.client.setScreen(new CommandSettingsScreen(this, 0));
-        }).dimensions(cx + 6, by, 88, 20).build());
+        }).dimensions(cx + 46, by, 76, 20).build());
+
+        if (this.width >= 480) {
+            int sideStartY = Math.max(16, (this.height - (SIDE_VISIBLE * (SIDE_ROW_H + 2) + 22)) / 2);
+            int sideAddY = sideStartY + SIDE_VISIBLE * (SIDE_ROW_H + 2) + 2;
+
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Add Left"), b -> addCommandInSection("left"))
+                    .dimensions(10, sideAddY, SIDE_W, 18).build());
+
+            this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Add Right"), b -> addCommandInSection("right"))
+                    .dimensions(this.width - SIDE_W - 10, sideAddY, SIDE_W, 18).build());
+        }
     }
 
     @Override
@@ -118,11 +166,12 @@ public class CommandMenuScreen extends Screen {
         }
     }
 
-    private List<ConfigManager.ShortcutEntry> getSavedList() {
-        if (activeParent != null && activeParent.hasSubCommands()) return activeParent.subCommands;
+    private List<ConfigManager.ShortcutEntry> getBySection(String section) {
         List<ConfigManager.ShortcutEntry> list = new ArrayList<>();
         for (ConfigManager.ShortcutEntry e : ConfigManager.shortcuts) {
-            if (e != null && !e.isEmpty()) list.add(e);
+            if (e == null || e.isEmpty()) continue;
+            String sec = (e.section == null || e.section.isEmpty()) ? "center" : e.section.toLowerCase();
+            if (sec.equals(section)) list.add(e);
         }
         return list;
     }
@@ -140,7 +189,8 @@ public class CommandMenuScreen extends Screen {
     }
 
     public void onHoldKeyReleased(boolean shiftDown) {
-        List<ConfigManager.ShortcutEntry> items = getPageItems(getSavedList());
+        if (loginModalOpen) return;
+        List<ConfigManager.ShortcutEntry> items = getPageItems(getBySection("center"));
         if (hoveredCenter >= 0 && hoveredCenter < items.size()) {
             triggerSlot(items.get(hoveredCenter), shiftDown);
         } else {
@@ -151,7 +201,6 @@ public class CommandMenuScreen extends Screen {
     private void triggerSlot(ConfigManager.ShortcutEntry entry, boolean typeInChatOnly) {
         if (entry == null || entry.command == null) return;
         String cmd = entry.command.trim();
-        // Shift+Right-Click OR command ending with space (like "/ah sell ") types in chat without Enter
         if (typeInChatOnly || entry.command.endsWith(" ")) {
             this.close();
             BTrexClient.openChatWithCommand(entry.command);
@@ -163,24 +212,27 @@ public class CommandMenuScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalAmount, double verticalAmount) {
+        if (loginModalOpen) return true;
         int dir = verticalAmount > 0 ? -1 : 1;
-        List<ConfigManager.ShortcutEntry> all = getSavedList();
         int leftX = 10;
         int rightX = this.width - SIDE_W - 10;
 
         if (mouseX >= leftX && mouseX <= leftX + SIDE_W) {
-            int max = Math.max(0, all.size() - SIDE_VISIBLE);
+            List<ConfigManager.ShortcutEntry> leftList = getBySection("left");
+            int max = Math.max(0, leftList.size() - SIDE_VISIBLE);
             sideScrollLeft = Math.max(0, Math.min(max, sideScrollLeft + dir));
             playClickSound();
             return true;
         } else if (mouseX >= rightX && mouseX <= rightX + SIDE_W) {
-            int max = Math.max(0, all.size() - SIDE_VISIBLE);
+            List<ConfigManager.ShortcutEntry> rightList = getBySection("right");
+            int max = Math.max(0, rightList.size() - SIDE_VISIBLE);
             sideScrollRight = Math.max(0, Math.min(max, sideScrollRight + dir));
             playClickSound();
             return true;
         }
 
-        int totalPages = Math.max(1, (int) Math.ceil(all.size() / (double) PER_PAGE));
+        List<ConfigManager.ShortcutEntry> centerList = getBySection("center");
+        int totalPages = Math.max(1, (int) Math.ceil(centerList.size() / (double) PER_PAGE));
         if (totalPages > 1) {
             page = (page + dir + totalPages) % totalPages;
             playClickSound();
@@ -190,18 +242,52 @@ public class CommandMenuScreen extends Screen {
 
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
+        int cx = this.width / 2;
+        int by = this.height - 28;
+
+        if (loginModalOpen) {
+            int px = (this.width - 220) / 2;
+            int py = (this.height - 130) / 2;
+            double mx = click.x();
+            double my = click.y();
+
+            if (click.button() == 0 && my >= py + 100 && my <= py + 120) {
+                if (mx >= px + 14 && mx <= px + 108) {
+                    String p = loginPassField != null ? loginPassField.getText().trim() : "";
+                    String k = loginKeyField != null ? loginKeyField.getText().trim() : ".";
+                    ConfigManager.config.loginPassword = p;
+                    ConfigManager.config.loginHotkey = k.isEmpty() ? "." : k;
+                    ConfigManager.save();
+                    closeLoginModal();
+                    this.close();
+                    if (!p.isEmpty()) BTrexClient.executeCommand("/login " + p);
+                    return true;
+                } else if (mx >= px + 112 && mx <= px + 206) {
+                    closeLoginModal();
+                    return true;
+                }
+            }
+            return super.mouseClicked(click, doubled);
+        }
+
+        if (click.button() == 1 && click.x() >= cx - 122 && click.x() <= cx - 46 && click.y() >= by && click.y() <= by + 20) {
+            openLoginModal();
+            return true;
+        }
+
         if (super.mouseClicked(click, doubled)) return true;
 
-        List<ConfigManager.ShortcutEntry> all = getSavedList();
-        List<ConfigManager.ShortcutEntry> centerItems = getPageItems(all);
+        List<ConfigManager.ShortcutEntry> centerItems = getPageItems(getBySection("center"));
+        List<ConfigManager.ShortcutEntry> leftItems = getBySection("left");
+        List<ConfigManager.ShortcutEntry> rightItems = getBySection("right");
 
         ConfigManager.ShortcutEntry clicked = null;
         if (hoveredCenter >= 0 && hoveredCenter < centerItems.size()) {
             clicked = centerItems.get(hoveredCenter);
-        } else if (hoveredLeft >= 0 && hoveredLeft < all.size()) {
-            clicked = all.get(hoveredLeft);
-        } else if (hoveredRight >= 0 && hoveredRight < all.size()) {
-            clicked = all.get(hoveredRight);
+        } else if (hoveredLeft >= 0 && hoveredLeft < leftItems.size()) {
+            clicked = leftItems.get(hoveredLeft);
+        } else if (hoveredRight >= 0 && hoveredRight < rightItems.size()) {
+            clicked = rightItems.get(hoveredRight);
         }
 
         if (clicked != null) {
@@ -211,17 +297,14 @@ public class CommandMenuScreen extends Screen {
                             || InputUtil.isKeyPressed(this.client.getWindow(), GLFW.GLFW_KEY_RIGHT_SHIFT));
 
             if (rightClick && shiftDown) {
-                // Shift + Right-Click: type command in chat without pressing Enter
                 this.close();
                 BTrexClient.openChatWithCommand(clicked.command);
             } else if (rightClick) {
-                // Right-Click: open settings for that exact slot
                 int realIdx = ConfigManager.shortcuts.indexOf(clicked);
                 if (this.client != null) {
                     this.client.setScreen(new CommandSettingsScreen(this, Math.max(0, realIdx)));
                 }
             } else {
-                // Left-Click: run command immediately (or type in chat if it ends with space like "/ah sell ")
                 triggerSlot(clicked, false);
             }
             return true;
@@ -257,16 +340,16 @@ public class CommandMenuScreen extends Screen {
         int dimAlpha = (int) (Math.max(0f, Math.min(1f, ConfigManager.config.dimOpacity)) * 255);
         context.fill(0, 0, this.width, this.height, (dimAlpha << 24) | 0x050810);
 
-        List<ConfigManager.ShortcutEntry> all = getSavedList();
-        List<ConfigManager.ShortcutEntry> centerItems = getPageItems(all);
+        List<ConfigManager.ShortcutEntry> centerAll = getBySection("center");
+        List<ConfigManager.ShortcutEntry> centerItems = getPageItems(centerAll);
+        List<ConfigManager.ShortcutEntry> leftItems = getBySection("left");
+        List<ConfigManager.ShortcutEntry> rightItems = getBySection("right");
 
         hoveredCenter = -1;
         hoveredLeft = -1;
         hoveredRight = -1;
-
         ConfigManager.ShortcutEntry tooltipEntry = null;
 
-        // 1. Center chest-style buttons (only saved commands)
         if (centerItems.isEmpty()) {
             context.drawCenteredTextWithShadow(this.textRenderer,
                     Text.literal("No command set").formatted(Formatting.GRAY),
@@ -283,7 +366,7 @@ public class CommandMenuScreen extends Screen {
                 int sx = startX + col * (SLOT_SIZE + GAP);
                 int sy = startY + row * (SLOT_SIZE + GAP);
 
-                boolean hovered = mouseX >= sx && mouseX <= sx + SLOT_SIZE && mouseY >= sy && mouseY <= sy + SLOT_SIZE;
+                boolean hovered = !loginModalOpen && mouseX >= sx && mouseX <= sx + SLOT_SIZE && mouseY >= sy && mouseY <= sy + SLOT_SIZE;
                 if (hovered) {
                     hoveredCenter = i;
                     tooltipEntry = centerItems.get(i);
@@ -291,24 +374,21 @@ public class CommandMenuScreen extends Screen {
 
                 context.fill(sx, sy, sx + SLOT_SIZE, sy + SLOT_SIZE, hovered ? 0xDD555555 : 0xCC2B2B2B);
                 drawBorder(context, sx, sy, SLOT_SIZE, SLOT_SIZE, hovered ? 0xFFFFFFFF : 0xFF000000);
-
-                ConfigManager.ShortcutEntry entry = centerItems.get(i);
-                context.drawItem(getIconStack(entry.iconItem), sx + 4, sy + 4);
+                context.drawItem(getIconStack(centerItems.get(i).iconItem), sx + 4, sy + 4);
             }
         }
 
-        // 2. Left & Right scrollable vertical sidebars (shows icon + command text)
-        if (!all.isEmpty() && this.width >= 480) {
-            int sideStartY = Math.max(16, (this.height - (SIDE_VISIBLE * (SIDE_ROW_H + 2))) / 2);
+        if (this.width >= 480) {
+            int sideStartY = Math.max(16, (this.height - (SIDE_VISIBLE * (SIDE_ROW_H + 2) + 22)) / 2);
             int leftX = 10;
             int rightX = this.width - SIDE_W - 10;
 
             for (int i = 0; i < SIDE_VISIBLE; i++) {
                 int idxL = sideScrollLeft + i;
-                if (idxL < all.size()) {
-                    ConfigManager.ShortcutEntry e = all.get(idxL);
+                if (idxL < leftItems.size()) {
+                    ConfigManager.ShortcutEntry e = leftItems.get(idxL);
                     int sy = sideStartY + i * (SIDE_ROW_H + 2);
-                    boolean hov = mouseX >= leftX && mouseX <= leftX + SIDE_W && mouseY >= sy && mouseY <= sy + SIDE_ROW_H;
+                    boolean hov = !loginModalOpen && mouseX >= leftX && mouseX <= leftX + SIDE_W && mouseY >= sy && mouseY <= sy + SIDE_ROW_H;
                     if (hov) {
                         hoveredLeft = idxL;
                         tooltipEntry = e;
@@ -321,10 +401,10 @@ public class CommandMenuScreen extends Screen {
                 }
 
                 int idxR = sideScrollRight + i;
-                if (idxR < all.size()) {
-                    ConfigManager.ShortcutEntry e = all.get(idxR);
+                if (idxR < rightItems.size()) {
+                    ConfigManager.ShortcutEntry e = rightItems.get(idxR);
                     int sy = sideStartY + i * (SIDE_ROW_H + 2);
-                    boolean hov = mouseX >= rightX && mouseX <= rightX + SIDE_W && mouseY >= sy && mouseY <= sy + SIDE_ROW_H;
+                    boolean hov = !loginModalOpen && mouseX >= rightX && mouseX <= rightX + SIDE_W && mouseY >= sy && mouseY <= sy + SIDE_ROW_H;
                     if (hov) {
                         hoveredRight = idxR;
                         tooltipEntry = e;
@@ -332,7 +412,7 @@ public class CommandMenuScreen extends Screen {
                     context.fill(rightX, sy, rightX + SIDE_W, sy + SIDE_ROW_H, hov ? 0xDD4B4B4B : 0xCC262626);
                     drawBorder(context, rightX, sy, SIDE_W, SIDE_ROW_H, hov ? 0xFFFFFFFF : 0xFF000000);
                     context.drawItem(getIconStack(e.iconItem), rightX + 2, sy + 2);
-                    String txt = this.textRenderer.trimToWidth(e.command, SIDE_W - 24);
+                    String txt = this.textRenderer.trimToWidth(e.label.isEmpty() ? e.command : e.label, SIDE_W - 24);
                     context.drawTextWithShadow(this.textRenderer, txt, rightX + 21, sy + 6, 0xFFDDDDDD);
                 }
             }
@@ -344,10 +424,8 @@ public class CommandMenuScreen extends Screen {
         }
         lastHoverKey = hoverKey;
 
-        // Draw bottom Login & Settings buttons
         super.render(context, mouseX, mouseY, delta);
 
-        // Draw center hotkey badges ON TOP so they are never hidden
         if (!centerItems.isEmpty()) {
             int gridW = COLS * SLOT_SIZE + (COLS - 1) * GAP;
             int gridH = ROWS * SLOT_SIZE + (ROWS - 1) * GAP;
@@ -366,6 +444,29 @@ public class CommandMenuScreen extends Screen {
                     context.drawTextWithShadow(this.textRenderer, k, sx + SLOT_SIZE - kw - 2, sy + SLOT_SIZE - 9, 0xFFFFD54F);
                 }
             }
+        }
+
+        if (loginModalOpen) {
+            int px = (this.width - 220) / 2;
+            int py = (this.height - 130) / 2;
+            context.fill(0, 0, this.width, this.height, 0x88000000);
+            context.fill(px, py, px + 220, py + 130, 0xFF373737);
+            drawBorder(context, px, py, 220, 130, 0xFF000000);
+
+            context.fill(px + 14, py + 100, px + 108, py + 120, 0xFF5A5A5A);
+            drawBorder(context, px + 14, py + 100, 94, 20, 0xFF000000);
+            context.fill(px + 112, py + 100, px + 206, py + 120, 0xFF454545);
+            drawBorder(context, px + 112, py + 100, 94, 20, 0xFF000000);
+
+            if (loginPassField != null) loginPassField.render(context, mouseX, mouseY, delta);
+            if (loginKeyField != null) loginKeyField.render(context, mouseX, mouseY, delta);
+
+            context.drawCenteredTextWithShadow(this.textRenderer, "Auto-Login Setup", this.width / 2, py + 10, 0xFFFFFFFF);
+            context.drawTextWithShadow(this.textRenderer, "Login Password", px + 14, py + 25, 0xFFE0E0E0);
+            context.drawTextWithShadow(this.textRenderer, "Key (default .)", px + 14, py + 61, 0xFFE0E0E0);
+            context.drawCenteredTextWithShadow(this.textRenderer, "Save & Login", px + 61, py + 106, 0xFFFFFFFF);
+            context.drawCenteredTextWithShadow(this.textRenderer, "Cancel", px + 159, py + 106, 0xFFFFFFFF);
+            return;
         }
 
         if (tooltipEntry != null) {
