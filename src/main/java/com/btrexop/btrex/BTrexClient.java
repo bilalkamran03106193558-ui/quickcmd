@@ -14,36 +14,56 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class BTrexClient implements ClientModInitializer {
-    private static KeyBinding openGuiKey;
+    public static KeyBinding openWheelKey;
+    public static String lastCommand = "";
     private static final Set<Integer> PRESSED_KEYS = new HashSet<>();
+    private static boolean wheelKeyWasDown = false;
 
     @Override
     public void onInitializeClient() {
         ConfigManager.load();
 
-        openGuiKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+        openWheelKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "Open BT Command Macro",
                 InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_M,
+                GLFW.GLFW_KEY_LEFT_CONTROL,
                 KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (openGuiKey.wasPressed()) {
-                if (client.player != null && client.currentScreen == null) {
+            if (client.player == null || client.getWindow() == null) {
+                PRESSED_KEYS.clear();
+                wheelKeyWasDown = false;
+                return;
+            }
+
+            Window window = client.getWindow();
+            boolean shiftDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+                    || InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
+
+            // Handle Hold / Toggle wheel opening
+            if (ConfigManager.config.holdMode) {
+                boolean isDown = openWheelKey.isPressed();
+                if (isDown && !wheelKeyWasDown && client.currentScreen == null) {
                     client.setScreen(new CommandMenuScreen());
+                } else if (!isDown && wheelKeyWasDown && client.currentScreen instanceof CommandMenuScreen wheel) {
+                    wheel.onHoldKeyReleased(shiftDown);
+                }
+                wheelKeyWasDown = isDown;
+            } else {
+                while (openWheelKey.wasPressed()) {
+                    if (client.currentScreen == null) {
+                        client.setScreen(new CommandMenuScreen());
+                    } else if (client.currentScreen instanceof CommandMenuScreen) {
+                        client.setScreen(null);
+                    }
                 }
             }
 
-            if (client.player != null && client.currentScreen == null && client.getWindow() != null) {
-                Window window = client.getWindow();
-                boolean shiftDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_SHIFT)
-                        || InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
-
+            // Global direct hotkeys when no screen is open
+            if (client.currentScreen == null) {
                 for (ConfigManager.ShortcutEntry entry : ConfigManager.shortcuts) {
-                    if (entry.isEmpty() || entry.hotkey == null || entry.hotkey.trim().isEmpty()) {
-                        continue;
-                    }
+                    if (entry.isEmpty() || entry.hotkey == null || entry.hotkey.trim().isEmpty()) continue;
                     int keyCode = parseKeyCode(entry.hotkey.trim());
                     if (keyCode == -1) continue;
 
@@ -69,12 +89,8 @@ public class BTrexClient implements ClientModInitializer {
         String k = key.toUpperCase();
         if (k.length() == 1) {
             char c = k.charAt(0);
-            if (c >= 'A' && c <= 'Z') {
-                return GLFW.GLFW_KEY_A + (c - 'A');
-            }
-            if (c >= '0' && c <= '9') {
-                return GLFW.GLFW_KEY_0 + (c - '0');
-            }
+            if (c >= 'A' && c <= 'Z') return GLFW.GLFW_KEY_A + (c - 'A');
+            if (c >= '0' && c <= '9') return GLFW.GLFW_KEY_0 + (c - '0');
         }
         return switch (k) {
             case "F1" -> GLFW.GLFW_KEY_F1;
@@ -90,16 +106,6 @@ public class BTrexClient implements ClientModInitializer {
             case "F11" -> GLFW.GLFW_KEY_F11;
             case "F12" -> GLFW.GLFW_KEY_F12;
             case "TAB" -> GLFW.GLFW_KEY_TAB;
-            case "GRAVE", "`" -> GLFW.GLFW_KEY_GRAVE_ACCENT;
-            case "-" -> GLFW.GLFW_KEY_MINUS;
-            case "=" -> GLFW.GLFW_KEY_EQUAL;
-            case "[" -> GLFW.GLFW_KEY_LEFT_BRACKET;
-            case "]" -> GLFW.GLFW_KEY_RIGHT_BRACKET;
-            case ";" -> GLFW.GLFW_KEY_SEMICOLON;
-            case "'" -> GLFW.GLFW_KEY_APOSTROPHE;
-            case "," -> GLFW.GLFW_KEY_COMMA;
-            case "." -> GLFW.GLFW_KEY_PERIOD;
-            case "/" -> GLFW.GLFW_KEY_SLASH;
             default -> -1;
         };
     }
@@ -109,9 +115,8 @@ public class BTrexClient implements ClientModInitializer {
         if (mc.player == null || mc.player.networkHandler == null || rawCmd == null) return;
         String cmd = rawCmd.trim();
         if (cmd.isEmpty()) return;
-        if (cmd.startsWith("/")) {
-            cmd = cmd.substring(1);
-        }
+        lastCommand = cmd.startsWith("/") ? cmd : "/" + cmd;
+        if (cmd.startsWith("/")) cmd = cmd.substring(1);
         mc.player.networkHandler.sendChatCommand(cmd);
     }
 
@@ -120,9 +125,7 @@ public class BTrexClient implements ClientModInitializer {
         if (mc.player == null || rawCmd == null) return;
         String cmd = rawCmd.trim();
         if (cmd.isEmpty()) return;
-        if (!cmd.startsWith("/")) {
-            cmd = "/" + cmd;
-        }
+        if (!cmd.startsWith("/")) cmd = "/" + cmd;
         mc.setScreen(new ChatScreen(cmd, false));
     }
 }
