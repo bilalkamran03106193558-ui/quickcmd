@@ -44,6 +44,12 @@ public class CommandMenuScreen extends Screen {
     private int lastHoverKey = -1;
     private boolean savedHudHidden = false;
 
+    // Move Mode state (toggle with M or the Move button)
+    private boolean moveMode = false;
+    private boolean moveKeyWasDown = false;
+    private ConfigManager.ShortcutEntry movingEntry = null;
+    private String movingTargetSection = null;
+
     private boolean loginModalOpen = false;
     private TextFieldWidget loginPassField;
     private TextFieldWidget loginKeyField;
@@ -67,6 +73,30 @@ public class CommandMenuScreen extends Screen {
         if (this.client != null) {
             this.client.setScreen(new CommandSettingsScreen(this, idx));
         }
+    }
+
+    private void toggleMoveMode() {
+        moveMode = !moveMode;
+        if (!moveMode) {
+            movingEntry = null;
+            movingTargetSection = null;
+        }
+        playClickSound();
+    }
+
+    private void moveEntryTo(ConfigManager.ShortcutEntry dragged, ConfigManager.ShortcutEntry target, String targetSection) {
+        if (dragged == null || !ConfigManager.shortcuts.contains(dragged)) return;
+        dragged.section = targetSection;
+        ConfigManager.shortcuts.remove(dragged);
+
+        if (target != null && ConfigManager.shortcuts.contains(target)) {
+            int destIdx = ConfigManager.shortcuts.indexOf(target);
+            ConfigManager.shortcuts.add(destIdx, dragged);
+        } else {
+            ConfigManager.shortcuts.add(dragged);
+        }
+        ConfigManager.save();
+        playClickSound();
     }
 
     private void openLoginModal() {
@@ -121,14 +151,17 @@ public class CommandMenuScreen extends Screen {
             } else {
                 openLoginModal();
             }
-        }).dimensions(cx - 122, by, 76, 20).build());
+        }).dimensions(cx - 156, by, 68, 20).build());
 
         this.addDrawableChild(ButtonWidget.builder(Text.literal("+ Add"), b -> addCommandInSection("center"))
-                .dimensions(cx - 38, by, 76, 20).build());
+                .dimensions(cx - 84, by, 64, 20).build());
+
+        this.addDrawableChild(ButtonWidget.builder(Text.literal("Move"), b -> toggleMoveMode())
+                .dimensions(cx - 16, by, 64, 20).build());
 
         this.addDrawableChild(ButtonWidget.builder(Text.literal("Settings"), b -> {
             if (this.client != null) this.client.setScreen(new CommandSettingsScreen(this, 0));
-        }).dimensions(cx + 46, by, 76, 20).build());
+        }).dimensions(cx + 52, by, 76, 20).build());
 
         if (this.width >= 480) {
             int sideStartY = Math.max(16, (this.height - (SIDE_VISIBLE * (SIDE_ROW_H + 2) + 22)) / 2);
@@ -163,6 +196,19 @@ public class CommandMenuScreen extends Screen {
                 int code = InputUtil.fromTranslationKey(kb.getBoundKeyTranslationKey()).getCode();
                 if (code > 0) kb.setPressed(InputUtil.isKeyPressed(mc.getWindow(), code));
             }
+
+            if (!loginModalOpen) {
+                boolean mDown = InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_M);
+                if (mDown && !moveKeyWasDown) {
+                    toggleMoveMode();
+                }
+                moveKeyWasDown = mDown;
+
+                if (moveMode && movingEntry != null && InputUtil.isKeyPressed(mc.getWindow(), GLFW.GLFW_KEY_ESCAPE)) {
+                    movingEntry = null;
+                    movingTargetSection = null;
+                }
+            }
         }
     }
 
@@ -189,7 +235,7 @@ public class CommandMenuScreen extends Screen {
     }
 
     public void onHoldKeyReleased(boolean shiftDown) {
-        if (loginModalOpen) return;
+        if (loginModalOpen || moveMode) return;
         List<ConfigManager.ShortcutEntry> items = getPageItems(getBySection("center"));
         if (hoveredCenter >= 0 && hoveredCenter < items.size()) {
             triggerSlot(items.get(hoveredCenter), shiftDown);
@@ -270,7 +316,7 @@ public class CommandMenuScreen extends Screen {
             return super.mouseClicked(click, doubled);
         }
 
-        if (click.button() == 1 && click.x() >= cx - 122 && click.x() <= cx - 46 && click.y() >= by && click.y() <= by + 20) {
+        if (click.button() == 1 && click.x() >= cx - 156 && click.x() <= cx - 88 && click.y() >= by && click.y() <= by + 20) {
             openLoginModal();
             return true;
         }
@@ -282,12 +328,32 @@ public class CommandMenuScreen extends Screen {
         List<ConfigManager.ShortcutEntry> rightItems = getBySection("right");
 
         ConfigManager.ShortcutEntry clicked = null;
+        String clickedSection = null;
         if (hoveredCenter >= 0 && hoveredCenter < centerItems.size()) {
             clicked = centerItems.get(hoveredCenter);
+            clickedSection = "center";
         } else if (hoveredLeft >= 0 && hoveredLeft < leftItems.size()) {
             clicked = leftItems.get(hoveredLeft);
+            clickedSection = "left";
         } else if (hoveredRight >= 0 && hoveredRight < rightItems.size()) {
             clicked = rightItems.get(hoveredRight);
+            clickedSection = "right";
+        }
+
+        if (moveMode && click.button() == 0) {
+            if (movingEntry == null) {
+                if (clicked != null) {
+                    movingEntry = clicked;
+                    movingTargetSection = clickedSection;
+                    playClickSound();
+                }
+                return true;
+            } else {
+                moveEntryTo(movingEntry, clicked, clickedSection != null ? clickedSection : movingTargetSection);
+                movingEntry = null;
+                movingTargetSection = null;
+                return true;
+            }
         }
 
         if (clicked != null) {
@@ -361,6 +427,7 @@ public class CommandMenuScreen extends Screen {
             int startY = (this.height - gridH) / 2;
 
             for (int i = 0; i < centerItems.size(); i++) {
+                ConfigManager.ShortcutEntry entry = centerItems.get(i);
                 int col = i % COLS;
                 int row = i / COLS;
                 int sx = startX + col * (SLOT_SIZE + GAP);
@@ -369,12 +436,15 @@ public class CommandMenuScreen extends Screen {
                 boolean hovered = !loginModalOpen && mouseX >= sx && mouseX <= sx + SLOT_SIZE && mouseY >= sy && mouseY <= sy + SLOT_SIZE;
                 if (hovered) {
                     hoveredCenter = i;
-                    tooltipEntry = centerItems.get(i);
+                    tooltipEntry = entry;
                 }
 
-                context.fill(sx, sy, sx + SLOT_SIZE, sy + SLOT_SIZE, hovered ? 0xDD555555 : 0xCC2B2B2B);
-                drawBorder(context, sx, sy, SLOT_SIZE, SLOT_SIZE, hovered ? 0xFFFFFFFF : 0xFF000000);
-                context.drawItem(getIconStack(centerItems.get(i).iconItem), sx + 4, sy + 4);
+                boolean isMoving = entry == movingEntry;
+                int bg = isMoving ? 0xDD2E6F95 : (hovered ? 0xDD555555 : 0xCC2B2B2B);
+                int border = isMoving ? 0xFF00E5FF : (hovered ? 0xFFFFFFFF : 0xFF000000);
+                context.fill(sx, sy, sx + SLOT_SIZE, sy + SLOT_SIZE, bg);
+                drawBorder(context, sx, sy, SLOT_SIZE, SLOT_SIZE, border);
+                context.drawItem(getIconStack(entry.iconItem), sx + 4, sy + 4);
             }
         }
 
@@ -393,8 +463,9 @@ public class CommandMenuScreen extends Screen {
                         hoveredLeft = idxL;
                         tooltipEntry = e;
                     }
-                    context.fill(leftX, sy, leftX + SIDE_W, sy + SIDE_ROW_H, hov ? 0xDD4B4B4B : 0xCC262626);
-                    drawBorder(context, leftX, sy, SIDE_W, SIDE_ROW_H, hov ? 0xFFFFFFFF : 0xFF000000);
+                    boolean isMoving = e == movingEntry;
+                    context.fill(leftX, sy, leftX + SIDE_W, sy + SIDE_ROW_H, isMoving ? 0xDD2E6F95 : (hov ? 0xDD4B4B4B : 0xCC262626));
+                    drawBorder(context, leftX, sy, SIDE_W, SIDE_ROW_H, isMoving ? 0xFF00E5FF : (hov ? 0xFFFFFFFF : 0xFF000000));
                     context.drawItem(getIconStack(e.iconItem), leftX + 2, sy + 2);
                     String txt = this.textRenderer.trimToWidth(e.label.isEmpty() ? e.command : e.label, SIDE_W - 24);
                     context.drawTextWithShadow(this.textRenderer, txt, leftX + 21, sy + 6, 0xFFFFFFFF);
@@ -409,8 +480,9 @@ public class CommandMenuScreen extends Screen {
                         hoveredRight = idxR;
                         tooltipEntry = e;
                     }
-                    context.fill(rightX, sy, rightX + SIDE_W, sy + SIDE_ROW_H, hov ? 0xDD4B4B4B : 0xCC262626);
-                    drawBorder(context, rightX, sy, SIDE_W, SIDE_ROW_H, hov ? 0xFFFFFFFF : 0xFF000000);
+                    boolean isMoving = e == movingEntry;
+                    context.fill(rightX, sy, rightX + SIDE_W, sy + SIDE_ROW_H, isMoving ? 0xDD2E6F95 : (hov ? 0xDD4B4B4B : 0xCC262626));
+                    drawBorder(context, rightX, sy, SIDE_W, SIDE_ROW_H, isMoving ? 0xFF00E5FF : (hov ? 0xFFFFFFFF : 0xFF000000));
                     context.drawItem(getIconStack(e.iconItem), rightX + 2, sy + 2);
                     String txt = this.textRenderer.trimToWidth(e.label.isEmpty() ? e.command : e.label, SIDE_W - 24);
                     context.drawTextWithShadow(this.textRenderer, txt, rightX + 21, sy + 6, 0xFFDDDDDD);
@@ -425,6 +497,13 @@ public class CommandMenuScreen extends Screen {
         lastHoverKey = hoverKey;
 
         super.render(context, mouseX, mouseY, delta);
+
+        if (moveMode) {
+            String status = movingEntry != null
+                    ? "Moving: " + (movingEntry.label.isEmpty() ? movingEntry.command : movingEntry.label) + " (click target, Esc cancels)"
+                    : "MOVE MODE ON (M to exit) - click a command to move";
+            context.drawCenteredTextWithShadow(this.textRenderer, status, this.width / 2, 10, 0xFF00E5FF);
+        }
 
         if (!centerItems.isEmpty()) {
             int gridW = COLS * SLOT_SIZE + (COLS - 1) * GAP;
@@ -476,7 +555,7 @@ public class CommandMenuScreen extends Screen {
             if (tooltipEntry.hotkey != null && !tooltipEntry.hotkey.trim().isEmpty()) {
                 tip.add(Text.literal("Key: " + tooltipEntry.hotkey.trim().toUpperCase()).formatted(Formatting.YELLOW));
             }
-            tip.add(Text.literal("Left: Run | Right: Settings | Shift+Right: Chat").formatted(Formatting.DARK_GRAY));
+            tip.add(Text.literal(moveMode ? "Click to pick up / place" : "Left: Run | Right: Settings | Shift+Right: Chat").formatted(Formatting.DARK_GRAY));
             context.drawTooltip(this.textRenderer, tip, mouseX, mouseY);
         }
     }
