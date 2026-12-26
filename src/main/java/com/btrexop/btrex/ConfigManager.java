@@ -4,27 +4,29 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import net.fabricmc.loader.api.FabricLoader;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
 import java.util.ArrayList;
 import java.util.List;
 
 public class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("btrex.json");
+    private static final File CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("btrex_macros.json").toFile();
 
-    public static ModConfig config = new ModConfig();
+    public static ConfigData config = new ConfigData();
+    public static List<ShortcutEntry> shortcuts = new ArrayList<>();
 
-    public static class ModConfig {
-        public String centerLabel = "BTREX";
-        public boolean holdMode = true;              // true = Hold Ctrl, false = Toggle
-        public boolean soundEnabled = true;          // Subtle click sound on hover
-        public boolean hideHudWhileOpen = false;     // Hide vanilla HUD while wheel is open
-        public boolean rgbBreathingBorder = true;    // Animated RGB / breathing ring
-        public boolean hoverTrail = true;            // Smooth glowing hover trail
-        public int wheelRadius = 86;
-        public float dimOpacity = 0.45f;
+    public static class ConfigData {
+        public boolean holdMode = false;
+        public boolean soundEnabled = true;
+        public boolean hideHudWhileOpen = false;
+        public boolean rgbBreathingBorder = false;
+        public boolean hoverTrail = false;
+        public float dimOpacity = 0.55f;
+        public int wheelRadius = 80;
+        public String loginPassword = "";
+        public String loginHotkey = ".";
         public List<ShortcutEntry> shortcuts = new ArrayList<>();
     }
 
@@ -33,6 +35,7 @@ public class ConfigManager {
         public String command = "";
         public String iconItem = "minecraft:paper";
         public String hotkey = "";
+        public String section = "center"; // "center", "left", or "right"
         public List<ShortcutEntry> subCommands = new ArrayList<>();
 
         public ShortcutEntry() {}
@@ -42,10 +45,20 @@ public class ConfigManager {
             this.command = command;
             this.iconItem = iconItem;
             this.hotkey = hotkey;
+            this.section = "center";
+        }
+
+        public ShortcutEntry(String label, String command, String iconItem, String hotkey, String section) {
+            this.label = label;
+            this.command = command;
+            this.iconItem = iconItem;
+            this.hotkey = hotkey;
+            this.section = (section == null || section.isEmpty()) ? "center" : section;
         }
 
         public boolean isEmpty() {
-            return (command == null || command.trim().isEmpty()) && (subCommands == null || subCommands.isEmpty());
+            return (label == null || label.trim().isEmpty())
+                    && (command == null || command.trim().isEmpty());
         }
 
         public boolean hasSubCommands() {
@@ -53,55 +66,47 @@ public class ConfigManager {
         }
     }
 
-    // Convenience getter for compatibility
-    public static List<ShortcutEntry> shortcuts = new ArrayList<>();
-
     public static void load() {
-        if (Files.exists(CONFIG_PATH)) {
-            try {
-                String json = Files.readString(CONFIG_PATH);
-                ModConfig loaded = GSON.fromJson(json, ModConfig.class);
-                if (loaded != null) {
-                    config = loaded;
-                    if (config.shortcuts == null) config.shortcuts = new ArrayList<>();
+        if (!CONFIG_FILE.exists()) {
+            config = new ConfigData();
+            shortcuts = new ArrayList<>();
+            save();
+            return;
+        }
+        try (FileReader reader = new FileReader(CONFIG_FILE)) {
+            ConfigData loaded = GSON.fromJson(reader, ConfigData.class);
+            if (loaded != null) {
+                config = loaded;
+                if (config.shortcuts != null) {
                     shortcuts = config.shortcuts;
+                } else {
+                    shortcuts = new ArrayList<>();
+                    config.shortcuts = shortcuts;
                 }
-            } catch (Exception e) {
-                config = new ModConfig();
-                shortcuts = config.shortcuts;
+                if (config.loginPassword == null) config.loginPassword = "";
+                if (config.loginHotkey == null) config.loginHotkey = ".";
+                for (ShortcutEntry e : shortcuts) {
+                    if (e.section == null || e.section.isEmpty()) e.section = "center";
+                    if (e.subCommands == null) e.subCommands = new ArrayList<>();
+                }
             }
+        } catch (Exception e) {
+            config = new ConfigData();
+            shortcuts = new ArrayList<>();
         }
-        if (shortcuts.isEmpty()) {
-            loadDefaultPvpTemplate();
-        }
-    }
-
-    public static void loadDefaultPvpTemplate() {
-        shortcuts.clear();
-        shortcuts.add(new ShortcutEntry("Kit PvP", "/kit pvp", "minecraft:netherite_sword", "1"));
-        shortcuts.add(new ShortcutEntry("Heal", "/heal", "minecraft:golden_apple", "2"));
-        shortcuts.add(new ShortcutEntry("Spawn", "/spawn", "minecraft:ender_pearl", "3"));
-        ShortcutEntry ah = new ShortcutEntry("Auction", "/ah", "minecraft:chest", "4");
-        ah.subCommands.add(new ShortcutEntry("Sell 100k", "/ah sell 100k", "minecraft:gold_ingot", ""));
-        ah.subCommands.add(new ShortcutEntry("Sell 200k", "/ah sell 200k", "minecraft:diamond", ""));
-        ah.subCommands.add(new ShortcutEntry("Sell 500k", "/ah sell 500k", "minecraft:emerald", ""));
-        ah.subCommands.add(new ShortcutEntry("Open AH", "/ah", "minecraft:chest", ""));
-        shortcuts.add(ah);
-        shortcuts.add(new ShortcutEntry("Ender Chest", "/ec", "minecraft:ender_chest", "5"));
-        shortcuts.add(new ShortcutEntry("Repair", "/fix", "minecraft:anvil", "6"));
-        shortcuts.add(new ShortcutEntry("Shop", "/shop", "minecraft:emerald", "7"));
-        shortcuts.add(new ShortcutEntry("Back", "/back", "minecraft:clock", "F"));
-        config.shortcuts = shortcuts;
-        save();
     }
 
     public static void save() {
         try {
+            File parent = CONFIG_FILE.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
             config.shortcuts = shortcuts;
-            Files.createDirectories(CONFIG_PATH.getParent());
-            Files.writeString(CONFIG_PATH, GSON.toJson(config));
-        } catch (IOException e) {
-            e.printStackTrace();
+            try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
+                GSON.toJson(config, writer);
+            }
+        } catch (Exception ignored) {
         }
     }
 }
