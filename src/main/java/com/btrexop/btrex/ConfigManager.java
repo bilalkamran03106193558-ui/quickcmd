@@ -14,13 +14,26 @@ public class ConfigManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("btrex.json");
 
-    public static List<ShortcutEntry> shortcuts = new ArrayList<>();
+    public static ModConfig config = new ModConfig();
+
+    public static class ModConfig {
+        public String centerLabel = "BTREX";
+        public boolean holdMode = true;              // true = Hold Ctrl, false = Toggle
+        public boolean soundEnabled = true;          // Subtle click sound on hover
+        public boolean hideHudWhileOpen = false;     // Hide vanilla HUD while wheel is open
+        public boolean rgbBreathingBorder = true;    // Animated RGB / breathing ring
+        public boolean hoverTrail = true;            // Smooth glowing hover trail
+        public int wheelRadius = 86;
+        public float dimOpacity = 0.45f;
+        public List<ShortcutEntry> shortcuts = new ArrayList<>();
+    }
 
     public static class ShortcutEntry {
         public String label = "";
         public String command = "";
-        public String iconItem = "minecraft:diamond";
-        public String hotkey = ""; // e.g. "R", "G", "H", "1", "2", "F1", etc.
+        public String iconItem = "minecraft:paper";
+        public String hotkey = "";
+        public List<ShortcutEntry> subCommands = new ArrayList<>();
 
         public ShortcutEntry() {}
 
@@ -32,57 +45,63 @@ public class ConfigManager {
         }
 
         public boolean isEmpty() {
-            return command == null || command.trim().isEmpty();
+            return (command == null || command.trim().isEmpty()) && (subCommands == null || subCommands.isEmpty());
+        }
+
+        public boolean hasSubCommands() {
+            return subCommands != null && !subCommands.isEmpty();
         }
     }
 
+    // Convenience getter for compatibility
+    public static List<ShortcutEntry> shortcuts = new ArrayList<>();
+
     public static void load() {
-        shortcuts.clear();
         if (Files.exists(CONFIG_PATH)) {
             try {
                 String json = Files.readString(CONFIG_PATH);
-                ShortcutEntry[] loaded = GSON.fromJson(json, ShortcutEntry[].class);
+                ModConfig loaded = GSON.fromJson(json, ModConfig.class);
                 if (loaded != null) {
-                    for (ShortcutEntry entry : loaded) {
-                        if (entry != null && !entry.isEmpty()) {
-                            shortcuts.add(entry);
-                        }
-                    }
+                    config = loaded;
+                    if (config.shortcuts == null) config.shortcuts = new ArrayList<>();
+                    shortcuts = config.shortcuts;
                 }
-            } catch (IOException e) {
-                e.printStackTrace();
+            } catch (Exception e) {
+                config = new ModConfig();
+                shortcuts = config.shortcuts;
             }
         }
+        if (shortcuts.isEmpty()) {
+            loadDefaultPvpTemplate();
+        }
+    }
+
+    public static void loadDefaultPvpTemplate() {
+        shortcuts.clear();
+        shortcuts.add(new ShortcutEntry("Kit PvP", "/kit pvp", "minecraft:netherite_sword", "1"));
+        shortcuts.add(new ShortcutEntry("Heal", "/heal", "minecraft:golden_apple", "2"));
+        shortcuts.add(new ShortcutEntry("Spawn", "/spawn", "minecraft:ender_pearl", "3"));
+        ShortcutEntry ah = new ShortcutEntry("Auction", "/ah", "minecraft:chest", "4");
+        ah.subCommands.add(new ShortcutEntry("Sell 100k", "/ah sell 100k", "minecraft:gold_ingot", ""));
+        ah.subCommands.add(new ShortcutEntry("Sell 200k", "/ah sell 200k", "minecraft:diamond", ""));
+        ah.subCommands.add(new ShortcutEntry("Sell 500k", "/ah sell 500k", "minecraft:emerald", ""));
+        ah.subCommands.add(new ShortcutEntry("Open AH", "/ah", "minecraft:chest", ""));
+        shortcuts.add(ah);
+        shortcuts.add(new ShortcutEntry("Ender Chest", "/ec", "minecraft:ender_chest", "5"));
+        shortcuts.add(new ShortcutEntry("Repair", "/fix", "minecraft:anvil", "6"));
+        shortcuts.add(new ShortcutEntry("Shop", "/shop", "minecraft:emerald", "7"));
+        shortcuts.add(new ShortcutEntry("Back", "/back", "minecraft:clock", "F"));
+        config.shortcuts = shortcuts;
+        save();
     }
 
     public static void save() {
         try {
+            config.shortcuts = shortcuts;
             Files.createDirectories(CONFIG_PATH.getParent());
-            Files.writeString(CONFIG_PATH, GSON.toJson(shortcuts));
+            Files.writeString(CONFIG_PATH, GSON.toJson(config));
         } catch (IOException e) {
             e.printStackTrace();
         }
-    }
-
-    public static void applyTemplate(String name) {
-        if ("SMP".equals(name)) {
-            shortcuts.add(new ShortcutEntry("Sell", "/sell", "minecraft:gold_ingot", "G"));
-            shortcuts.add(new ShortcutEntry("Shop", "/shop", "minecraft:emerald", "H"));
-            shortcuts.add(new ShortcutEntry("Auction", "/ah", "minecraft:chest", "J"));
-            shortcuts.add(new ShortcutEntry("Home", "/home", "minecraft:compass", "K"));
-            shortcuts.add(new ShortcutEntry("Spawn", "/spawn", "minecraft:ender_pearl", "L"));
-            shortcuts.add(new ShortcutEntry("Balance", "/bal", "minecraft:paper", ""));
-        } else if ("OneBlock".equals(name)) {
-            shortcuts.add(new ShortcutEntry("Island", "/is go", "minecraft:grass_block", "I"));
-            shortcuts.add(new ShortcutEntry("Shop", "/shop", "minecraft:emerald", "H"));
-            shortcuts.add(new ShortcutEntry("Sell All", "/sell all", "minecraft:gold_block", "G"));
-            shortcuts.add(new ShortcutEntry("Fly", "/fly", "minecraft:elytra", "V"));
-        } else if ("PvP".equals(name)) {
-            shortcuts.add(new ShortcutEntry("Spawn", "/spawn", "minecraft:nether_star", "R"));
-            shortcuts.add(new ShortcutEntry("EnderChest", "/ec", "minecraft:ender_chest", "C"));
-            shortcuts.add(new ShortcutEntry("Kit", "/kit", "minecraft:diamond_sword", "X"));
-            shortcuts.add(new ShortcutEntry("Craft", "/craft", "minecraft:crafting_table", "Z"));
-        }
-        save();
     }
 }
