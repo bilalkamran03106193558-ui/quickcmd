@@ -7,6 +7,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.ChatScreen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.util.Window;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.HashSet;
@@ -28,20 +29,16 @@ public class BTrexClient implements ClientModInitializer {
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            // Open GUI menu when menu key is pressed
             while (openGuiKey.wasPressed()) {
                 if (client.player != null && client.currentScreen == null) {
                     client.setScreen(new CommandMenuScreen());
                 }
             }
 
-            // Direct global hotkeys:
-            //   Key alone       -> runs command immediately
-            //   Shift + Key     -> opens chat with the command pre-filled (no Enter) so you can edit it
             if (client.player != null && client.currentScreen == null && client.getWindow() != null) {
-                long handle = client.getWindow().getHandle();
-                boolean shiftDown = InputUtil.isKeyPressed(handle, GLFW.GLFW_KEY_LEFT_SHIFT)
-                        || InputUtil.isKeyPressed(handle, GLFW.GLFW_KEY_RIGHT_SHIFT);
+                Window window = client.getWindow();
+                boolean shiftDown = InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_LEFT_SHIFT)
+                        || InputUtil.isKeyPressed(window, GLFW.GLFW_KEY_RIGHT_SHIFT);
 
                 for (ConfigManager.ShortcutEntry entry : ConfigManager.shortcuts) {
                     if (entry.isEmpty() || entry.hotkey == null || entry.hotkey.trim().isEmpty()) {
@@ -50,7 +47,7 @@ public class BTrexClient implements ClientModInitializer {
                     int keyCode = parseKeyCode(entry.hotkey.trim());
                     if (keyCode == -1) continue;
 
-                    boolean isDown = InputUtil.isKeyPressed(handle, keyCode);
+                    boolean isDown = InputUtil.isKeyPressed(window, keyCode);
                     if (isDown && !PRESSED_KEYS.contains(keyCode)) {
                         PRESSED_KEYS.add(keyCode);
                         if (shiftDown) {
@@ -126,6 +123,6 @@ public class BTrexClient implements ClientModInitializer {
         if (!cmd.startsWith("/")) {
             cmd = "/" + cmd;
         }
-        mc.setScreen(new ChatScreen(cmd));
+        mc.setScreen(new ChatScreen(cmd, false));
     }
 }
